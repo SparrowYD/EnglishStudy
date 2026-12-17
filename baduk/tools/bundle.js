@@ -109,9 +109,11 @@ const title = FRAGMENT ? fullTitle.split(/\s+[—-]\s+/)[0].trim() : fullTitle;
 // 잘린 <link>가 뒤따르는 <style>을 통째로 삼켜 **CSS가 하나도 적용되지 않는다**(실제로 그렇게 틀렸다).
 // 그래서 태그가 한 줄에 있다는 사실을 이용해 줄 단위로 가져온다.
 const icon = (html.match(/^.*<link rel="icon".*$/m) || [''])[0].trim();
+// 페이지가 무엇인지 알려 주는 태그도 그대로 옮긴다(아티팩트로 발행할 때 필요하다).
+const searchMeta = (html.match(/^.*<meta name="claude:search".*$/m) || [''])[0].trim();
 
 const script = `${RUNTIME}\n${order.join('\n')}\n  __req(${JSON.stringify(ENTRY)});\n})();`;
-const head = `<title>${title}</title>\n${FRAGMENT ? '' : icon + '\n'}<style>\n${css}\n</style>`;
+const head = `<title>${title}</title>\n${searchMeta ? searchMeta + '\n' : ''}${FRAGMENT ? '' : icon + '\n'}<style>\n${css}\n</style>`;
 const out = FRAGMENT
   ? `${head}\n${body}\n<script type="module">\n${script}\n</script>\n`
   : `<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="utf-8">\n`
@@ -124,6 +126,7 @@ for (const [what, ok] of [
   ['CSS가 통째로 빠졌다', out.includes('canvas.board {') && out.includes('--wood:')],
   // 아티팩트용 조각에는 파비콘을 넣지 않는다. 넣은 경우에만 태그가 온전한지 본다.
   ['파비콘 태그가 중간에서 잘렸다', FRAGMENT || !icon || out.includes('</svg>')],
+  ['페이지 설명 태그가 빠졌다', out.includes('name="claude:search"')],
   ['진입점 호출이 없다', out.includes(`__req(${JSON.stringify(ENTRY)})`)],
   ['모듈 수가 너무 적다', order.length >= 20],
   ['type="module"이 아니다', out.includes('<script type="module">')],
