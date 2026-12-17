@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLACK, WHITE, EMPTY, fromLabel, toLabel } from '../js/engine/board.js';
+import { BLACK, WHITE, EMPTY, fromLabel, toLabel, starPoints } from '../js/engine/board.js';
 import { Game, PASS, RESIGN, handicapPoints } from '../js/engine/game.js';
 
 const L = (l) => fromLabel(l, 19);
@@ -88,6 +88,38 @@ test('접바둑 배석은 2~9점 모두 화점 위에 놓인다', () => {
   }
   assert.ok(handicapPoints(19, 2).includes(L('D4')));
   assert.ok(handicapPoints(19, 5).includes(L('K10')), '5점은 천원 포함');
+});
+
+test('작은 판(9로·13로)도 접바둑 배석이 맞은편 귀부터 놓인다', () => {
+  // 19로와 같은 관례(좌하 → 우상 → 우하 → 좌상)를 따라야 한다.
+  // 예전에는 별점을 행 우선으로 잘라 써서 2점이 같은 줄에 놓였다.
+  for (const size of [9, 13]) {
+    for (let h = 2; h <= 9; h++) {
+      const pts = handicapPoints(size, h);
+      assert.equal(pts.length, h, `${size}로 ${h}점 배석`);
+      assert.equal(new Set(pts).size, h, '중복 없이');
+      const stars = new Set(starPoints(size));
+      for (const p of pts) assert.ok(stars.has(p), `${size}로 배석은 화점 위`);
+    }
+    const two = handicapPoints(size, 2);
+    const xs = two.map((p) => p % size);
+    const ys = two.map((p) => (p / size) | 0);
+    assert.notEqual(xs[0], xs[1], `${size}로 2점은 같은 세로줄이면 안 된다`);
+    assert.notEqual(ys[0], ys[1], `${size}로 2점은 같은 가로줄이면 안 된다`);
+  }
+  // 9로 9점은 천원(E5)을 포함한다.
+  assert.ok(handicapPoints(9, 9).includes(fromLabel('E5', 9)), '9로 9점은 천원 포함');
+});
+
+test('9로 대국도 19로와 같은 규칙으로 끝까지 진행되고 계가된다', () => {
+  const g = new Game({ size: 9, rules: 'territory' });
+  assert.equal(g.komi, 6.5, '맞바둑 덤은 판 크기와 무관하게 6.5');
+  g.play(fromLabel('E5', 9), BLACK);
+  g.play(fromLabel('C3', 9), WHITE);
+  g.play(PASS, BLACK);
+  g.play(PASS, WHITE);
+  assert.ok(g.finished, '패스 두 번이면 9로에서도 대국이 끝난다');
+  assert.ok(g.toSGF().includes('SZ[9]'), 'SGF에 판 크기가 9로 남는다');
 });
 
 test('boardAt으로 임의 수순의 반면을 복원한다 (복기용)', () => {

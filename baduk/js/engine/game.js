@@ -3,7 +3,7 @@
  * Board가 "한 수의 규칙"을 담당하고, Game은 "한 판의 규칙"을 담당한다.
  */
 
-import { Board, BLACK, WHITE, EMPTY, opposite, toLabel, fromLabel, starPoints } from './board.js';
+import { Board, BLACK, WHITE, EMPTY, opposite, toLabel, starPoints } from './board.js';
 
 export const PASS = -1;
 export const RESIGN = -2;
@@ -12,11 +12,13 @@ export const RESIGN = -2;
 export function handicapPoints(size = 19, count = 0) {
   if (count < 2) return [];
   const stars = starPoints(size);
-  if (size !== 19) return stars.slice(0, count);
-  const idx = (label) => fromLabel(label, size);
-  const corners = [idx('D4'), idx('Q16'), idx('Q4'), idx('D16')];
-  const sides = [idx('D10'), idx('Q10'), idx('K4'), idx('K16')];
-  const center = idx('K10');
+  // 별점이 9개가 아닌 판(짝수 줄 등)은 관례적인 순서가 없으므로 있는 대로만 놓는다.
+  if (stars.length !== 9) return stars.slice(0, count);
+  // starPoints는 위에서 아래로, 왼쪽에서 오른쪽으로 9개를 돌려준다.
+  // 19로에서는 D16 K16 Q16 / D10 K10 Q10 / D4 K4 Q4 순서다.
+  const [tl, tc, tr, ml, center, mr, bl, bc, br] = stars;
+  const corners = [bl, tr, br, tl];
+  const sides = [ml, mr, bc, tc];
   const order = {
     2: [corners[0], corners[1]],
     3: [corners[0], corners[1], corners[2]],

@@ -192,18 +192,24 @@ export class Progress {
 
   /* ---------------- 자유대국 기록 ---------------- */
 
-  recordGame({ aiKyu, myColor, handicap, result, moves, sgf }) {
+  recordGame({ aiKyu, myColor, handicap, result, moves, sgf, size = 19 }) {
     this.state.games.push({
-      at: Date.now(), aiKyu, myColor, handicap,
+      at: Date.now(), aiKyu, myColor, handicap, size,
       won: result?.won === true, text: result?.text || '', moves: moves || 0, sgf: sgf || null,
     });
     if (this.state.games.length > 50) this.state.games = this.state.games.slice(-50);
-    if (result?.won) this.addPoints(Math.max(2, 20 - aiKyu));
+    // 예상 기력은 19로 대국만으로 계산한다. 작은 판은 한 판이 짧아 같은 잣대로 볼 수 없다(요구사항 62).
+    if (result?.won && size === 19) this.addPoints(Math.max(2, 20 - aiKyu));
     this.save();
   }
 
   recentGames(n = 10) {
     return this.state.games.slice(-n);
+  }
+
+  /** 기력 산정에 쓰는 대국만. 19로 대국만 센다. 예전 기록에는 size가 없으므로 19로 본다. */
+  recentRankedGames(n = 10) {
+    return this.state.games.filter((g) => (g.size || 19) === 19).slice(-n);
   }
 
   /**
@@ -225,7 +231,7 @@ export class Progress {
    * @returns {{suggest:'up'|'down'|null, winRate:number, sample:number, text:string}}
    */
   difficultySuggestion() {
-    const recent = this.recentGames(10).filter((g) => g.aiKyu === this.state.settings.aiKyu);
+    const recent = this.recentRankedGames(10).filter((g) => g.aiKyu === this.state.settings.aiKyu);
     if (recent.length < 5) return { suggest: null, winRate: 0, sample: recent.length, text: '' };
     const wins = recent.filter((g) => g.won).length;
     const rate = wins / recent.length;
@@ -301,7 +307,7 @@ export function rankAnalysis(progress, totalLevels = 100) {
   const s = progress.state.stats;
   const cleared = progress.clearedCount();
   const stars = progress.totalStars();
-  const games = progress.recentGames(20);
+  const games = progress.recentRankedGames(20);
   const wins = games.filter((g) => g.won).length;
   return {
     kyu: progress.kyu,
@@ -321,7 +327,7 @@ export function rankAnalysis(progress, totalLevels = 100) {
         ratio: s.lifeDeathAttempted ? s.lifeDeathCorrect / s.lifeDeathAttempted : 0,
       },
       {
-        label: '자유대국 성적',
+        label: '자유대국 성적 (19로)',
         value: games.length ? `${wins}승 ${games.length - wins}패` : '—',
         ratio: games.length ? wins / games.length : 0,
       },

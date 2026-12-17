@@ -123,7 +123,8 @@ export function rankScreen(app) {
         games.length === 0
           ? el('p', { class: 'muted', text: '아직 자유대국 기록이 없습니다.' })
           : el('div', {}, ...games.slice().reverse().map((g) => el('div', { class: 'row between', style: { borderBottom: '1px solid var(--line)', padding: '6px 0' } },
-              el('span', { text: `${g.aiKyu}급 상대 · ${g.handicap ? `${g.handicap}점 접바둑` : '맞바둑'}` }),
+              el('span', { text: `${g.aiKyu}급 상대 · ${g.handicap ? `${g.handicap}점 접바둑` : '맞바둑'}`
+                + ((g.size || 19) === 19 ? '' : ` · ${g.size}로 (기력 미반영)`) }),
               el('strong', { style: { color: g.won ? 'var(--good)' : 'var(--ink-dim)' }, text: g.won ? '승' : '패' }),
             ))),
         sug.suggest

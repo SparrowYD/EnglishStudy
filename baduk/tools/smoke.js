@@ -5,7 +5,19 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
+/**
+ * 크로미움 실행 파일 위치.
+ * 특정 리비전 경로(chromium-1194 등)를 박아 두면 환경이 바뀔 때 깨지므로,
+ * CHROME 환경변수 → 고정 경로 → playwright가 알아서 찾기 순으로 고른다.
+ */
+function launchOptions() {
+  if (process.env.CHROME) return { executablePath: process.env.CHROME };
+  if (existsSync('/opt/pw-browsers/chromium')) return { executablePath: '/opt/pw-browsers/chromium' };
+  return {};
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -40,7 +52,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? '  ok ' : 'FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -97,6 +109,16 @@ check('캔버스 좌표 확보', info.w > 0);
 await goto('/play');
 check('자유대국 설정 — 기력 슬라이더', await page.locator('input[type=range]').count() === 1);
 check('접바둑 2~9점 제공', (await page.locator('select').nth(3).locator('option').count()) === 9);
+// 작은 판은 계가·복기까지 짧게 확인하기 위한 것이다. 19로가 기본값이어야 한다.
+const sizeSel = page.locator('select').nth(1);
+check('바둑판 19·13·9로 제공', (await sizeSel.locator('option').count()) === 3
+  && (await sizeSel.inputValue()) === '19');
+await sizeSel.selectOption('9');
+await page.waitForTimeout(200);
+check('작은 판은 기력에 넣지 않는다고 밝힌다',
+  ((await page.textContent('.wrap')) || '').includes('기력에 반영되지 않습니다'));
+await sizeSel.selectOption('19');
+await page.waitForTimeout(150);
 await shot('05-play-setup');
 
 // 6. 실제 대국 시작 — 착수와 AI 응수
@@ -221,6 +243,32 @@ try {
   bridge.proc.kill();
   await page.evaluate(() => localStorage.removeItem('baduk100.katago.endpoint'));
 }
+
+// 10. 9로 한 판을 끝까지 — 두 번 패스로 끝나는 계가 경로(19로에서는 너무 길어 확인할 수 없다)
+await page.goto(`${BASE}/#/play`, { waitUntil: 'load' });
+await page.waitForTimeout(300);
+await page.locator('select').nth(1).selectOption('9');
+await page.waitForTimeout(200);
+await page.getByRole('button', { name: '대국 시작' }).click();
+await page.waitForTimeout(800);
+let passes = 0;
+for (let i = 0; i < 150; i += 1) {
+  if (((await page.textContent('.side')) || '').includes('대국 종료')) break;
+  const pass = page.getByRole('button', { name: '패스' });
+  if (await pass.isDisabled()) { await page.waitForTimeout(300); continue; }
+  await pass.click();
+  passes += 1;
+  await page.waitForTimeout(400);
+}
+check('9로는 두 번 패스로 대국이 끝난다',
+  ((await page.textContent('.side')) || '').includes('대국 종료'), `패스 ${passes}회`);
+const scoreText = ((await page.textContent('.side')) || '').replace(/\s+/g, ' ');
+check('끝나면 계가 화면이 나온다', scoreText.includes('계가') && /\d+집/.test(scoreText),
+  scoreText.slice(scoreText.indexOf('계가'), scoreText.indexOf('계가') + 70));
+await shot('10-small-board-score');
+await page.getByRole('button', { name: '이 결과로 마치기' }).click();
+await page.waitForTimeout(400);
+check('계가 결과로 대국을 마칠 수 있다', /이겼습니다|졌습니다/.test((await page.textContent('.side')) || ''));
 
 await browser.close();
 

@@ -608,18 +608,24 @@ class Progress {
 
   /* ---------------- 자유대국 기록 ---------------- */
 
-  recordGame({ aiKyu, myColor, handicap, result, moves, sgf }) {
+  recordGame({ aiKyu, myColor, handicap, result, moves, sgf, size = 19 }) {
     this.state.games.push({
-      at: Date.now(), aiKyu, myColor, handicap,
+      at: Date.now(), aiKyu, myColor, handicap, size,
       won: result?.won === true, text: result?.text || '', moves: moves || 0, sgf: sgf || null,
     });
     if (this.state.games.length > 50) this.state.games = this.state.games.slice(-50);
-    if (result?.won) this.addPoints(Math.max(2, 20 - aiKyu));
+    // 예상 기력은 19로 대국만으로 계산한다. 작은 판은 한 판이 짧아 같은 잣대로 볼 수 없다(요구사항 62).
+    if (result?.won && size === 19) this.addPoints(Math.max(2, 20 - aiKyu));
     this.save();
   }
 
   recentGames(n = 10) {
     return this.state.games.slice(-n);
+  }
+
+  /** 기력 산정에 쓰는 대국만. 19로 대국만 센다. 예전 기록에는 size가 없으므로 19로 본다. */
+  recentRankedGames(n = 10) {
+    return this.state.games.filter((g) => (g.size || 19) === 19).slice(-n);
   }
 
   /**
@@ -641,7 +647,7 @@ class Progress {
    * @returns {{suggest:'up'|'down'|null, winRate:number, sample:number, text:string}}
    */
   difficultySuggestion() {
-    const recent = this.recentGames(10).filter((g) => g.aiKyu === this.state.settings.aiKyu);
+    const recent = this.recentRankedGames(10).filter((g) => g.aiKyu === this.state.settings.aiKyu);
     if (recent.length < 5) return { suggest: null, winRate: 0, sample: recent.length, text: '' };
     const wins = recent.filter((g) => g.won).length;
     const rate = wins / recent.length;
@@ -717,7 +723,7 @@ function rankAnalysis(progress, totalLevels = 100) {
   const s = progress.state.stats;
   const cleared = progress.clearedCount();
   const stars = progress.totalStars();
-  const games = progress.recentGames(20);
+  const games = progress.recentRankedGames(20);
   const wins = games.filter((g) => g.won).length;
   return {
     kyu: progress.kyu,
@@ -737,7 +743,7 @@ function rankAnalysis(progress, totalLevels = 100) {
         ratio: s.lifeDeathAttempted ? s.lifeDeathCorrect / s.lifeDeathAttempted : 0,
       },
       {
-        label: '자유대국 성적',
+        label: '자유대국 성적 (19로)',
         value: games.length ? `${wins}승 ${games.length - wins}패` : '—',
         ratio: games.length ? wins / games.length : 0,
       },
@@ -1003,7 +1009,8 @@ function rankScreen(app) {
         games.length === 0
           ? el('p', { class: 'muted', text: '아직 자유대국 기록이 없습니다.' })
           : el('div', {}, ...games.slice().reverse().map((g) => el('div', { class: 'row between', style: { borderBottom: '1px solid var(--line)', padding: '6px 0' } },
-              el('span', { text: `${g.aiKyu}급 상대 · ${g.handicap ? `${g.handicap}점 접바둑` : '맞바둑'}` }),
+              el('span', { text: `${g.aiKyu}급 상대 · ${g.handicap ? `${g.handicap}점 접바둑` : '맞바둑'}`
+                + ((g.size || 19) === 19 ? '' : ` · ${g.size}로 (기력 미반영)`) }),
               el('strong', { style: { color: g.won ? 'var(--good)' : 'var(--ink-dim)' }, text: g.won ? '승' : '패' }),
             ))),
         sug.suggest
@@ -1879,6 +1886,19 @@ function freePlaySetupScreen(app) {
     teacher: false,
   };
 
+  // 작은 판은 한 판이 금방 끝나므로 계가·복기까지 확인하기에 좋다.
+  // 다만 예상 기력은 19로 기준이므로, 그 점을 화면에서 분명히 밝힌다(요구사항 62·79).
+  const smallBoardNote = el('div', {});
+  function sizeNote() {
+    setChildren(smallBoardNote, cfgState.size === 19 ? null
+      : el('div', { class: 'notice', style: { marginBottom: '12px' } }, rich(
+        `${cfgState.size}로는 **한 판이 금방 끝나서** 패스 두 번으로 계가 화면까지 바로 가 볼 수 있습니다. `
+        + '규칙·계가·복기는 19로와 똑같이 동작합니다. '
+        + '다만 **예상 기력은 19로 대국만으로 계산하므로**, 이 판의 승패는 기력에 반영되지 않습니다.',
+      )));
+  }
+  sizeNote();
+
   const kyuLabel = el('strong', { text: `${cfgState.aiKyu}급` });
   const kyuNote = el('p', { class: 'faint', text: RANK_NOTES[cfgState.aiKyu] || '' });
   const slider = el('input', {
@@ -1934,7 +1954,14 @@ function freePlaySetupScreen(app) {
 
     card(
       el('h2', { text: '대국 설정' }),
-      field('바둑판', el('select', { disabled: true }, el('option', {}, '19 × 19 (정규)'))),
+      field('바둑판', el('select', {
+        onchange: (e) => { cfgState.size = Number(e.target.value); sizeNote(); },
+      },
+        el('option', { value: '19' }, '19 × 19 (정규)'),
+        el('option', { value: '13' }, '13 × 13 (연습)'),
+        el('option', { value: '9' }, '9 × 9 (시연·연습)'),
+      )),
+      smallBoardNote,
       field('내 돌', el('select', { onchange: (e) => { cfgState.myColor = e.target.value; } },
         el('option', { value: 'black' }, '흑 (먼저 둠)'),
         el('option', { value: 'white' }, '백'),
@@ -2258,7 +2285,7 @@ function freePlayScreen(app) {
     view.setInteractive(false);
     const won = result.winner === myColor;
     app.progress.recordGame({
-      aiKyu: cfg.aiKyu, myColor, handicap: cfg.handicap,
+      aiKyu: cfg.aiKyu, myColor, handicap: cfg.handicap, size: game.size,
       result: { won, text: result.text }, moves: game.moveNumber, sgf: game.toSGF({
         playerBlack: myColor === BLACK ? '나' : `컴퓨터(${cfg.aiKyu}급)`,
         playerWhite: myColor === WHITE ? '나' : `컴퓨터(${cfg.aiKyu}급)`,
@@ -5364,7 +5391,7 @@ __def("js/engine/game.js", function (__exports, __req) {
  * Board가 "한 수의 규칙"을 담당하고, Game은 "한 판의 규칙"을 담당한다.
  */
 
-const { Board, BLACK, WHITE, EMPTY, opposite, toLabel, fromLabel, starPoints } = __req("js/engine/board.js");
+const { Board, BLACK, WHITE, EMPTY, opposite, toLabel, starPoints } = __req("js/engine/board.js");
 
 const PASS = -1;
 const RESIGN = -2;
@@ -5373,11 +5400,13 @@ const RESIGN = -2;
 function handicapPoints(size = 19, count = 0) {
   if (count < 2) return [];
   const stars = starPoints(size);
-  if (size !== 19) return stars.slice(0, count);
-  const idx = (label) => fromLabel(label, size);
-  const corners = [idx('D4'), idx('Q16'), idx('Q4'), idx('D16')];
-  const sides = [idx('D10'), idx('Q10'), idx('K4'), idx('K16')];
-  const center = idx('K10');
+  // 별점이 9개가 아닌 판(짝수 줄 등)은 관례적인 순서가 없으므로 있는 대로만 놓는다.
+  if (stars.length !== 9) return stars.slice(0, count);
+  // starPoints는 위에서 아래로, 왼쪽에서 오른쪽으로 9개를 돌려준다.
+  // 19로에서는 D16 K16 Q16 / D10 K10 Q10 / D4 K4 Q4 순서다.
+  const [tl, tc, tr, ml, center, mr, bl, bc, br] = stars;
+  const corners = [bl, tr, br, tl];
+  const sides = [ml, mr, bc, tc];
   const order = {
     2: [corners[0], corners[1]],
     3: [corners[0], corners[1], corners[2]],

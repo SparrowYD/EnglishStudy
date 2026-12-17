@@ -34,6 +34,19 @@ export function freePlaySetupScreen(app) {
     teacher: false,
   };
 
+  // 작은 판은 한 판이 금방 끝나므로 계가·복기까지 확인하기에 좋다.
+  // 다만 예상 기력은 19로 기준이므로, 그 점을 화면에서 분명히 밝힌다(요구사항 62·79).
+  const smallBoardNote = el('div', {});
+  function sizeNote() {
+    setChildren(smallBoardNote, cfgState.size === 19 ? null
+      : el('div', { class: 'notice', style: { marginBottom: '12px' } }, rich(
+        `${cfgState.size}로는 **한 판이 금방 끝나서** 패스 두 번으로 계가 화면까지 바로 가 볼 수 있습니다. `
+        + '규칙·계가·복기는 19로와 똑같이 동작합니다. '
+        + '다만 **예상 기력은 19로 대국만으로 계산하므로**, 이 판의 승패는 기력에 반영되지 않습니다.',
+      )));
+  }
+  sizeNote();
+
   const kyuLabel = el('strong', { text: `${cfgState.aiKyu}급` });
   const kyuNote = el('p', { class: 'faint', text: RANK_NOTES[cfgState.aiKyu] || '' });
   const slider = el('input', {
@@ -89,7 +102,14 @@ export function freePlaySetupScreen(app) {
 
     card(
       el('h2', { text: '대국 설정' }),
-      field('바둑판', el('select', { disabled: true }, el('option', {}, '19 × 19 (정규)'))),
+      field('바둑판', el('select', {
+        onchange: (e) => { cfgState.size = Number(e.target.value); sizeNote(); },
+      },
+        el('option', { value: '19' }, '19 × 19 (정규)'),
+        el('option', { value: '13' }, '13 × 13 (연습)'),
+        el('option', { value: '9' }, '9 × 9 (시연·연습)'),
+      )),
+      smallBoardNote,
       field('내 돌', el('select', { onchange: (e) => { cfgState.myColor = e.target.value; } },
         el('option', { value: 'black' }, '흑 (먼저 둠)'),
         el('option', { value: 'white' }, '백'),
@@ -413,7 +433,7 @@ export function freePlayScreen(app) {
     view.setInteractive(false);
     const won = result.winner === myColor;
     app.progress.recordGame({
-      aiKyu: cfg.aiKyu, myColor, handicap: cfg.handicap,
+      aiKyu: cfg.aiKyu, myColor, handicap: cfg.handicap, size: game.size,
       result: { won, text: result.text }, moves: game.moveNumber, sgf: game.toSGF({
         playerBlack: myColor === BLACK ? '나' : `컴퓨터(${cfg.aiKyu}급)`,
         playerWhite: myColor === WHITE ? '나' : `컴퓨터(${cfg.aiKyu}급)`,

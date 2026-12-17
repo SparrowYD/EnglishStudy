@@ -6,12 +6,24 @@
  * 정답 좌표는 규칙 엔진에서 직접 구하므로 테스트에 정답을 적어 두지 않는다.
  */
 import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
+
+/**
+ * 크로미움 실행 파일 위치.
+ * 특정 리비전 경로(chromium-1194 등)를 박아 두면 환경이 바뀔 때 깨지므로,
+ * CHROME 환경변수 → 고정 경로 → playwright가 알아서 찾기 순으로 고른다.
+ */
+function launchOptions() {
+  if (process.env.CHROME) return { executablePath: process.env.CHROME };
+  if (existsSync('/opt/pw-browsers/chromium')) return { executablePath: '/opt/pw-browsers/chromium' };
+  return {};
+}
 
 const BASE = process.argv[2] || 'http://localhost:8099';
 const LAST = Number(process.argv[3] || 20);
 
 const browser = await chromium.launch({
-  executablePath: process.env.CHROME || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+  ...launchOptions(),
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errors = [];
